@@ -1,0 +1,11 @@
+# Configuration Netlify de KTZ Évalue (Next.js).
+# Next.js 16 utilise Turbopack par défaut, dont le chargeur next/font/google dépend
+# d'un module interne à Vercel : on force webpack (Tailwind passe alors par PostCSS).
+[build]
+  command = "prisma migrate deploy && node prisma/seed/seed.mjs && next build --webpack"
+
+[build.environment]
+  NODE_VERSION = "20"
+
+[[plugins]]
+  package = "@netlify/plugin-nextjs"

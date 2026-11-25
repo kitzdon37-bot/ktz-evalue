@@ -1,4 +1,4 @@
-// Tâche planifiée lancée toutes les heures par Vercel (voir vercel.json).
+// Tâche planifiée lancée toutes les heures (Netlify : netlify/functions/cron-horaire.mts).
 import { NextResponse, type NextRequest } from "next/server";
 import { closeAbandonedAttempts, expireInvitations, pruneLoginData, sendReminders } from "@/lib/jobs/hourly";
 import { processGradingQueue } from "@/lib/results";
