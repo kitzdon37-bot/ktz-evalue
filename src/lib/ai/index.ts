@@ -8,9 +8,10 @@ import { AiBudgetError, AiUnavailableError, type AiProvider, type StructuredRequ
 
 export { AiBudgetError, AiUnavailableError } from "./provider";
 
-// Ordre d'essai : Claude d'abord (payant, le meilleur), puis les formules gratuites de
-// Mistral et de Groq, qui ne servent qu'à rédiger des questions (jamais aux réponses des candidats).
-const PROVIDERS: AiProvider[] = [anthropicProvider, mistralProvider, groqProvider];
+// Ordre d'essai : Claude d'abord (payant, le meilleur) s'il est configuré, puis les formules
+// gratuites de Groq et de Mistral. Ces dernières ne corrigent les réponses des candidats que si
+// le propriétaire a confirmé que son compte protège les données (voir openai-compatible.ts).
+const PROVIDERS: AiProvider[] = [anthropicProvider, groqProvider, mistralProvider];
 
 // Opérations qui envoient des données de candidats : réservées aux fournisseurs qui les protègent.
 const PERSONAL_DATA_OPERATIONS: readonly AiOperation[] = ["GRADING", "TRANSCRIPTION"];
@@ -59,7 +60,7 @@ export async function runAi<T extends z.ZodType>(
   if (providers.length === 0) {
     throw new AiUnavailableError(
       personal
-        ? "La correction par IA demande Claude (clé ANTHROPIC_API_KEY avec du crédit)."
+        ? "La correction par IA n'est pas encore activée : il faut Claude (ANTHROPIC_API_KEY) ou Groq/Mistral avec la protection des données confirmée (GROQ_DONNEES_PROTEGEES=oui ou MISTRAL_DONNEES_PROTEGEES=oui)."
         : "L'IA n'est pas encore configurée (aucune clé Anthropic, Mistral ou Groq).",
     );
   }

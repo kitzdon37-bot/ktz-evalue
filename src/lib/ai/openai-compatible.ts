@@ -3,9 +3,11 @@ import * as z from "zod";
 import type { AiProvider, StructuredRequest, StructuredResult } from "./provider";
 
 // Fournisseurs d'IA « compatibles OpenAI » (même format d'appel) : Mistral, Groq, et d'autres
-// (Cerebras, OpenRouter…) si besoin. Utilisés gratuitement, en secours de Claude, uniquement
-// pour rédiger des questions : leurs formules gratuites peuvent réutiliser les données envoyées,
-// donc aucune réponse de candidat ne leur est transmise (personalData: false).
+// (Cerebras, OpenRouter…) si besoin. Utilisés gratuitement, en secours de Claude (ou à sa place).
+// Par défaut ils ne servent qu'à rédiger des questions. Ils peuvent aussi corriger les réponses
+// des candidats SI le propriétaire a réglé son compte pour que les données ne soient ni gardées
+// ni réutilisées (Groq : « Zero Data Retention » ; Mistral : entraînement désactivé), puis l'a
+// confirmé dans la variable indiquée par personalDataVar (ex. GROQ_DONNEES_PROTEGEES=oui).
 
 type Config = {
   name: string;
@@ -15,7 +17,14 @@ type Config = {
   /** Modèle par défaut, remplaçable par une variable de .env.local (ex. MISTRAL_MODEL). */
   model: string;
   modelVar: string;
+  /** Variable de confirmation : « oui » = le compte protège les données (réponses de candidats autorisées). */
+  personalDataVar: string;
 };
+
+/** Vrai si la variable de confirmation vaut « oui » (ou true / 1). */
+export function isConfirmed(value: string | undefined): boolean {
+  return ["oui", "true", "1", "yes"].includes((value ?? "").trim().toLowerCase());
+}
 
 const TIMEOUT_MS = 120_000;
 const MAX_RATE_RETRIES = 3;
@@ -91,7 +100,9 @@ export function openAiCompatibleProvider(cfg: Config): AiProvider {
   return {
     name: cfg.name,
     free: true,
-    personalData: false,
+    get personalData() {
+      return isConfirmed(process.env[cfg.personalDataVar]);
+    },
     isConfigured: () => Boolean(process.env[cfg.keyVar]?.trim()),
 
     async generate<T extends z.ZodType>(req: StructuredRequest<T>): Promise<StructuredResult<z.infer<T>>> {
@@ -131,6 +142,7 @@ export const mistralProvider = openAiCompatibleProvider({
   baseUrl: "https://api.mistral.ai/v1",
   model: "mistral-large-latest",
   modelVar: "MISTRAL_MODEL",
+  personalDataVar: "MISTRAL_DONNEES_PROTEGEES",
 });
 
 export const groqProvider = openAiCompatibleProvider({
@@ -139,4 +151,5 @@ export const groqProvider = openAiCompatibleProvider({
   baseUrl: "https://api.groq.com/openai/v1",
   model: "openai/gpt-oss-120b",
   modelVar: "GROQ_MODEL",
+  personalDataVar: "GROQ_DONNEES_PROTEGEES",
 });

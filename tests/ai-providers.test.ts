@@ -4,6 +4,7 @@ import * as z from "zod";
 vi.mock("server-only", () => ({}));
 
 import { extractJson, groqProvider, mistralProvider, retryDelayMs } from "@/lib/ai/openai-compatible";
+import { redactPersonalData } from "@/lib/ai/grading";
 
 const Schema = z.object({ questions: z.array(z.object({ prompt: z.string(), points: z.int() })) });
 const req = { system: "Tu rédiges des questions.", prompt: "Deux questions.", schema: Schema };
@@ -27,14 +28,35 @@ describe("IA gratuites (Mistral, Groq)", () => {
     expect(() => extractJson("pas de json")).toThrow();
   });
 
-  it("ne sont actives qu'avec une clé, et ne reçoivent jamais de données de candidats", () => {
+  it("ne sont actives qu'avec une clé, et ne reçoivent les réponses des candidats que sur confirmation", () => {
     vi.stubEnv("MISTRAL_API_KEY", "");
     expect(mistralProvider.isConfigured()).toBe(false);
     vi.stubEnv("MISTRAL_API_KEY", "cle-de-test");
     expect(mistralProvider.isConfigured()).toBe(true);
+    expect(mistralProvider.free).toBe(true);
+    // Par défaut : aucune donnée de candidat.
+    vi.stubEnv("MISTRAL_DONNEES_PROTEGEES", "");
+    vi.stubEnv("GROQ_DONNEES_PROTEGEES", "");
     expect(mistralProvider.personalData).toBe(false);
     expect(groqProvider.personalData).toBe(false);
-    expect(mistralProvider.free).toBe(true);
+    // Le propriétaire confirme que son compte Groq protège les données.
+    vi.stubEnv("GROQ_DONNEES_PROTEGEES", "oui");
+    expect(groqProvider.personalData).toBe(true);
+    expect(mistralProvider.personalData).toBe(false);
+    vi.stubEnv("GROQ_DONNEES_PROTEGEES", "non");
+    expect(groqProvider.personalData).toBe(false);
+  });
+
+  it("retire emails, liens et numéros de téléphone des réponses, sans toucher aux montants", () => {
+    const out = redactPersonalData(
+      "Contactez-moi : jean.dupont@gmail.com, +236 72 65 36 66 ou 75 12 34 56, voir https://exemple.com/cv. Budget : 15 000 000 FCFA, 120 bénéficiaires.",
+    );
+    expect(out).not.toContain("jean.dupont");
+    expect(out).not.toContain("72 65 36 66");
+    expect(out).not.toContain("75 12 34 56");
+    expect(out).not.toContain("exemple.com");
+    expect(out).toContain("15 000 000 FCFA");
+    expect(out).toContain("120 bénéficiaires");
   });
 
   it("renvoie des questions vérifiées, sans coût", async () => {
