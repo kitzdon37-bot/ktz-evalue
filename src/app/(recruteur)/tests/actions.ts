@@ -158,9 +158,10 @@ export async function createTest(_state: FormState, formData: FormData): Promise
   // Test complet par l'IA : on enchaîne sur les questions ; si l'IA en ligne échoue
   // (crédit épuisé, panne…), on prépare le test gratuitement avec la banque KTZ.
   if (d.mode === "ai_full") {
-    if (!aiError) {
-      const result = await generateAllQuestions(test.id); // redirige vers les questions si tout va bien
-      if (!result?.message) redirect(`/tests/${test.id}/questions`);
+    // Les questions sont rédigées ensuite, compétence par compétence, sur la page des questions
+    // (chaque requête doit rester sous ~30 s chez l'hébergeur).
+    if (!aiError && (await db.skill.count({ where: { testId: test.id } })) > 0) {
+      redirect(`/tests/${test.id}/questions?generer=1`);
     }
     if ((await db.skill.count({ where: { testId: test.id } })) === 0) {
       // Aucune compétence (l'IA n'a pas pu les proposer) : on prend celles du métier le plus proche.
@@ -442,15 +443,62 @@ export async function generateMissingQuestions(testId: string): Promise<FormStat
   return generateAllQuestions(testId);
 }
 
+export type StepResult = {
+  /** Plus aucune compétence à compléter (hors compétences ignorées). */
+  done: boolean;
+  skillId?: string;
+  skillName?: string;
+  created?: number;
+  error?: string;
+};
+
+// Génération PAR ÉTAPES : rédige les questions manquantes d'UNE seule compétence par appel.
+// L'hébergeur (Netlify) coupe chaque requête au bout d'environ 30 s : générer tout le test d'un
+// coup dépassait ce délai. La page appelle cette action en boucle, compétence après compétence,
+// et affiche la progression. `skip` : compétences déjà en échec, à ne pas retenter.
+export async function generateNextSkillQuestions(testId: string, skip: string[] = []): Promise<StepResult> {
+  const { user, test } = await editableTest(testId);
+  const plan = questionPlan(test.skills.map((s) => s.weight), test.questionCount);
+  const index = test.skills.findIndex((s, i) => !skip.includes(s.id) && s.questions.length < plan[i].total);
+  if (index === -1) return { done: true };
+  const skill = test.skills[index];
+  // Au plus un lot de 10 questions par appel (une seule requête à l'IA, donc courte).
+  const toCreate = Math.min(10, plan[index].total - skill.questions.length);
+  try {
+    const ctx = await contextFor(test, user.companyId);
+    const avoid = test.skills.flatMap((s) => s.questions.map((q) => q.prompt));
+    const { questions } = await generateQuestionsForSkill(ctx, skill.name, toCreate, avoid);
+    if (questions.length === 0) {
+      return { done: false, skillId: skill.id, skillName: skill.name, error: "L'IA n'a pas proposé de question valable." };
+    }
+    const mainHave = skill.questions.filter((q) => !q.isReserve).length;
+    const start = skill.questions.length;
+    await db.question.createMany({
+      data: questions.map((q, k) => ({
+        ...toDb(q),
+        skillId: skill.id,
+        origin: "AI" as const,
+        position: start + k,
+        isReserve: mainHave + k >= plan[index].main,
+      })),
+    });
+    return { done: false, skillId: skill.id, skillName: skill.name, created: questions.length };
+  } catch (e) {
+    return { done: false, skillId: skill.id, skillName: skill.name, error: aiErrorMessage(e) };
+  }
+}
+
+// Complète gratuitement avec la banque KTZ ce que l'IA n'a pas pu rédiger, puis ouvre la relecture.
+export async function completeWithBank(testId: string): Promise<never> {
+  const { user } = await editableTest(testId);
+  return redirectAfterBank(testId, user.companyId, true);
+}
+
 // Complète les questions d'un test (créé depuis la bibliothèque) jusqu'au nombre voulu, réserve
-// comprise : avec l'IA (questions nouvelles, au niveau du test) ou gratuitement avec la banque KTZ.
-// Si l'IA en ligne échoue (crédit épuisé, panne…), on se rabat sur la banque. Redirige toujours.
+// comprise : avec l'IA (génération par étapes sur la page des questions) ou gratuitement avec la banque KTZ.
 export async function completeTestQuestions(testId: string, mode: "ai" | "bank"): Promise<never> {
   const { user } = await editableTest(testId);
-  if (mode === "ai") {
-    await generateAllQuestions(testId); // redirige vers les questions si l'IA a répondu
-    return redirectAfterBank(testId, user.companyId, true);
-  }
+  if (mode === "ai") redirect(`/tests/${testId}/questions?generer=1`);
   return redirectAfterBank(testId, user.companyId, false);
 }
 

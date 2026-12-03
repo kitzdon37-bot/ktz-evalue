@@ -28,9 +28,11 @@ export function isConfirmed(value: string | undefined): boolean {
   return ["oui", "true", "1", "yes"].includes((value ?? "").trim().toLowerCase());
 }
 
-const TIMEOUT_MS = 120_000;
-const MAX_RATE_RETRIES = 3;
-const MAX_WAIT_MS = 35_000;
+// Chaque requête du site doit rester sous ~30 s (limite de l'hébergeur Netlify) : délais courts.
+// Si le service demande d'attendre plus longtemps, l'erreur remonte et la page réessaie plus tard.
+const TIMEOUT_MS = 25_000;
+const MAX_RATE_RETRIES = 1;
+const MAX_WAIT_MS = 8_000;
 
 // Délai demandé par le service avant de réessayer (en-tête Retry-After, ou message
 // « Please try again in 10.9s » / « in 1m2.5s »), avec une petite marge. null si inconnu.

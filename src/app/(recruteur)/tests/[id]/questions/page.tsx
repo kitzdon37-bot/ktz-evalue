@@ -19,7 +19,7 @@ export const maxDuration = 300;
 
 async function Content({ params, searchParams }: PageProps<"/tests/[id]/questions">) {
   const { id } = await params;
-  const { manquantes, banque, sans, ia, retirees, ajoutees, demandees } = await searchParams;
+  const { manquantes, banque, sans, ia, retirees, ajoutees, demandees, generer } = await searchParams;
   const list = (v: string | string[] | undefined) => (v ? String(v).split("|").join(", ") : "");
   const user = await requireEditor();
   const test = await getCompanyTest(id, user.companyId);
@@ -46,6 +46,8 @@ async function Content({ params, searchParams }: PageProps<"/tests/[id]/question
   const reserveCount = test.skills.reduce((n, s) => n + s.questions.filter((q) => q.isReserve).length, 0);
   const totalWanted = plan.reduce((n, p) => n + p.total, 0);
   const totalHave = mainCount + reserveCount;
+  // Compétences encore incomplètes : une étape de génération par compétence.
+  const skillsToDo = test.skills.filter((s, i) => s.questions.length < plan[i].total).length;
   const types = test.questionTypes as QuestionType[];
   const otherTypes = QUESTION_TYPES.filter((t) => !types.includes(t));
 
@@ -94,7 +96,9 @@ async function Content({ params, searchParams }: PageProps<"/tests/[id]/question
             <strong>{mainCount}</strong> question(s) posée(s) sur <strong>{test.questionCount}</strong> attendues ·{" "}
             <strong>{reserveCount}</strong> en réserve
           </p>
-          {aiAvailable && totalHave < totalWanted && <GenerateMissing testId={id} missing={totalWanted - totalHave} />}
+          {aiAvailable && totalHave < totalWanted && (
+            <GenerateMissing testId={id} missing={totalWanted - totalHave} skillsToDo={skillsToDo} auto={generer === "1"} />
+          )}
         </Card>
       </div>
 
