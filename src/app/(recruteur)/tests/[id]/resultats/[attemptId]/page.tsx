@@ -235,6 +235,23 @@ async function Content({ params }: PageProps<"/tests/[id]/resultats/[attemptId]"
                 </div>
               )}
 
+              {data.type === "SPREADSHEET" && (
+                <div className="mt-2 space-y-1">
+                  {content?.sheetResults?.length ? (
+                    <ul className="space-y-1 text-sm">
+                      {content.sheetResults.map((x) => (
+                        <li key={x.cell} className={`rounded px-2 py-1 font-mono text-xs ${x.ok ? "bg-emerald-50 text-emerald-900" : "bg-red-50 text-red-800"}`}>
+                          {x.ok ? "✓" : "✗"} {x.cell} : {x.got || "vide"} · attendu {x.expected}
+                          {x.formulaMissing && <span className="ml-1 rounded bg-amber-100 px-1 text-amber-800">formule exigée</span>}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="text-sm text-stone-500">Pas de réponse dans le tableur.</p>
+                  )}
+                </div>
+              )}
+
               {data.type === "CODE" && (
                 <div className="mt-2 space-y-2">
                   {content?.code ? (

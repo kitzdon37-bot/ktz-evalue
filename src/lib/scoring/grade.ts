@@ -11,6 +11,9 @@ export type AnswerContent = {
   /** Exercice de code : code du candidat, puis résultat des tests après correction. */
   code?: string;
   tests?: { passed: boolean; hidden: boolean; got?: string; error?: string }[];
+  /** Exercice tableur : saisies du candidat (adresse → contenu), puis détail de la correction. */
+  sheet?: Record<string, string>;
+  sheetResults?: { cell: string; ok: boolean; got: string; expected: string; formulaMissing?: boolean }[];
 };
 
 // Bon ordre d'une question « remettre dans l'ordre » (ordre de saisie des éléments par défaut).

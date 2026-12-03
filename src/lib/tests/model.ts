@@ -13,6 +13,7 @@ export const QUESTION_TYPES = [
   "ORAL",
   "ORDERING",
   "CODE",
+  "SPREADSHEET",
 ] as const;
 export type QuestionType = (typeof QUESTION_TYPES)[number];
 
@@ -50,6 +51,7 @@ export const QUESTION_TYPE_LABELS: Record<QuestionType, string> = {
   ORAL: "Question orale",
   ORDERING: "Remettre dans l'ordre",
   CODE: "Exercice de code",
+  SPREADSHEET: "Exercice tableur (Excel)",
 };
 
 // Types que l'IA sait rédiger (les exercices interactifs sont écrits par la banque ou le recruteur).
@@ -74,7 +76,7 @@ export const TEST_STATUS_LABELS = {
 export const ROLE_LABELS = { OWNER: "Propriétaire", RECRUITER: "Recruteur", VIEWER: "Lecteur" } as const;
 
 // Types corrigés automatiquement par le serveur, sans IA.
-export const AUTO_GRADED: readonly QuestionType[] = ["MCQ_SINGLE", "MCQ_MULTI", "TRUE_FALSE", "SHORT_ANSWER", "ORDERING", "CODE"];
+export const AUTO_GRADED: readonly QuestionType[] = ["MCQ_SINGLE", "MCQ_MULTI", "TRUE_FALSE", "SHORT_ANSWER", "ORDERING", "CODE", "SPREADSHEET"];
 // Types corrigés par l'IA avec une grille.
 export const RUBRIC_GRADED: readonly QuestionType[] = ["FREE_TEXT", "SCENARIO", "ORAL"];
 
@@ -84,7 +86,9 @@ export function isMcq(type: QuestionType) {
 
 // ───── Contenu d'une question tel qu'enregistré en base (champs JSON) ─────
 
-export const ChoiceSchema = z.object({ id: z.string().min(1), text: z.string() });
+// Un choix peut être une image (ex. « quel graphique… ? ») : petite et compressée pour rester légère en 3G.
+export const ChoiceSchema = z.object({ id: z.string().min(1), text: z.string(), image: z.string().nullable().optional() });
+export const MAX_CHOICE_IMAGE_CHARS = 90_000; // ≈ 65 Ko une fois décodé
 export type Choice = z.infer<typeof ChoiceSchema>;
 
 // Exercice de code : le candidat écrit une fonction, vérifiée par des tests (arguments → résultat attendu).
@@ -99,12 +103,31 @@ export const CodeSpecSchema = z.object({
 export type CodeSpec = z.infer<typeof CodeSpecSchema>;
 export type CodeTest = z.infer<typeof CodeTestSchema>;
 
+// Exercice tableur (type Excel) : une feuille de calcul. Le recruteur remplit TOUTE la feuille,
+// y compris la bonne solution dans les cellules « à remplir » (targets) ; le candidat voit la
+// feuille sans ces cellules (jamais envoyées au navigateur) et doit les compléter. La note compare
+// les valeurs calculées ; « formula » exige une formule (=…) plutôt qu'un nombre tapé à la main.
+export const MAX_SHEET_ROWS = 15;
+export const MAX_SHEET_COLS = 8;
+export const SheetTargetSchema = z.object({ cell: z.string().regex(/^[A-Z]{1,2}\d{1,2}$/), formula: z.boolean().default(false) });
+export const SheetSpecSchema = z.object({
+  rows: z.number().int().min(2).max(MAX_SHEET_ROWS),
+  cols: z.number().int().min(2).max(MAX_SHEET_COLS),
+  cells: z.record(z.string(), z.string().max(500)),
+  targets: z.array(SheetTargetSchema).max(30),
+  /** Écart toléré sur les nombres (arrondis), 0,01 par défaut. */
+  tolerance: z.number().nonnegative().default(0.01),
+});
+export type SheetSpec = z.infer<typeof SheetSpecSchema>;
+export type SheetTarget = z.infer<typeof SheetTargetSchema>;
+
 export const CorrectAnswerSchema = z.object({
   choiceIds: z.array(z.string()).optional(), // QCM
   value: z.union([z.boolean(), z.string()]).optional(), // vrai/faux ou réponse courte
   tolerance: z.number().nonnegative().nullable().optional(), // réponse chiffrée
   order: z.array(z.string()).optional(), // remettre dans l'ordre : identifiants dans le bon ordre
   code: CodeSpecSchema.optional(), // exercice de code
+  sheet: SheetSpecSchema.optional(), // exercice tableur
 });
 export type CorrectAnswer = z.infer<typeof CorrectAnswerSchema>;
 
@@ -136,10 +159,10 @@ export function choiceId(index: number) {
 // compressée dans le navigateur (JPEG, PNG ou WebP, 400 Ko au plus). Jamais de SVG envoyé :
 // un SVG peut contenir du script.
 export const MAX_IMAGE_CHARS = 550_000; // ≈ 400 Ko une fois décodé
-export function isAllowedImage(src: string | null | undefined): src is string {
+export function isAllowedImage(src: string | null | undefined, maxChars = MAX_IMAGE_CHARS): src is string {
   if (!src) return false;
   if (/^\/illustrations\/[a-z0-9-]+\.(svg|png|jpg|webp)$/.test(src)) return true;
-  return src.length <= MAX_IMAGE_CHARS && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/.test(src);
+  return src.length <= maxChars && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/.test(src);
 }
 
 // Nom de fonction JavaScript valide (pour les exercices de code).
@@ -155,9 +178,10 @@ export function checkQuestion(q: QuestionData): string[] {
   if (q.points < 1 || q.points > 20) problems.push("Le barème doit être entre 1 et 20 points.");
 
   if (isMcq(q.type)) {
-    const choices = (q.choices ?? []).filter((c) => c.text.trim());
+    const choices = (q.choices ?? []).filter((c) => c.text.trim() || c.image);
     if (choices.length < 2) problems.push("Un QCM doit avoir au moins 2 choix.");
-    const texts = choices.map((c) => c.text.trim().toLowerCase());
+    if (choices.some((c) => c.image && !isAllowedImage(c.image, MAX_CHOICE_IMAGE_CHARS))) problems.push("Une image de réponse n'est pas valide.");
+    const texts = choices.filter((c) => !c.image).map((c) => c.text.trim().toLowerCase());
     if (new Set(texts).size !== texts.length) problems.push("Deux choix sont identiques.");
     const ids = new Set(choices.map((c) => c.id));
     const correct = (q.correctAnswer?.choiceIds ?? []).filter((id) => ids.has(id));
@@ -184,6 +208,22 @@ export function checkQuestion(q: QuestionData): string[] {
     if (!code || !isIdentifier(code.functionName)) problems.push("Indiquez le nom de la fonction à écrire (ex. : somme).");
     if (!code || code.tests.length === 0) problems.push("Ajoutez au moins un test (arguments et résultat attendu).");
     else if (!code.tests.some((t) => !t.hidden)) problems.push("Gardez au moins un test visible : il sert d'exemple au candidat.");
+  }
+  if (q.type === "SPREADSHEET") {
+    const sheet = q.correctAnswer?.sheet;
+    if (!sheet || sheet.targets.length === 0) problems.push("Marquez au moins une cellule « à remplir par le candidat ».");
+    else {
+      const inside = (c: string) => {
+        const m = /^([A-Z]+)(\d+)$/.exec(c);
+        if (!m) return false;
+        const col = m[1].split("").reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0) - 1;
+        return col < sheet.cols && Number(m[2]) <= sheet.rows;
+      };
+      if (sheet.targets.some((t) => !inside(t.cell))) problems.push("Une cellule à remplir est en dehors de la feuille.");
+      if (sheet.targets.some((t) => !(sheet.cells[t.cell] ?? "").trim())) {
+        problems.push("Écrivez la bonne réponse (valeur ou formule) dans chaque cellule à remplir : elle sert à corriger.");
+      }
+    }
   }
   if (q.image && !isAllowedImage(q.image)) problems.push("L'illustration n'est pas valide (image JPEG, PNG ou WebP de 400 Ko au plus).");
   return problems;

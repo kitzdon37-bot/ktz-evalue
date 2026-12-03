@@ -10,13 +10,13 @@ import { MAX_IMAGE_CHARS } from "@/lib/tests/model";
 // Elle est envoyée avec le formulaire de la question (champ caché « image »).
 const MAX_SIDE = 900;
 
-function compress(file: File): Promise<string> {
+function compress(file: File, maxSide = MAX_SIDE, maxChars = MAX_IMAGE_CHARS): Promise<string> {
   return new Promise((resolve, reject) => {
     const url = URL.createObjectURL(file);
     const img = new Image();
     img.onload = () => {
       URL.revokeObjectURL(url);
-      const scale = Math.min(1, MAX_SIDE / Math.max(img.width, img.height));
+      const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
       const canvas = document.createElement("canvas");
       canvas.width = Math.round(img.width * scale);
       canvas.height = Math.round(img.height * scale);
@@ -28,7 +28,7 @@ function compress(file: File): Promise<string> {
       // Qualité réduite progressivement jusqu'à passer sous la limite.
       for (const quality of [0.82, 0.7, 0.55, 0.4]) {
         const data = canvas.toDataURL("image/jpeg", quality);
-        if (data.length <= MAX_IMAGE_CHARS) return resolve(data);
+        if (data.length <= maxChars) return resolve(data);
       }
       reject(new Error("trop lourde"));
     };
@@ -40,7 +40,23 @@ function compress(file: File): Promise<string> {
   });
 }
 
-export function ImageField({ name, initial }: { name: string; initial: string | null | undefined }) {
+export function ImageField({
+  name,
+  initial,
+  field = "image",
+  maxSide = MAX_SIDE,
+  maxChars = MAX_IMAGE_CHARS,
+  compact = false,
+}: {
+  name: string;
+  initial: string | null | undefined;
+  /** Nom du champ caché envoyé avec le formulaire. */
+  field?: string;
+  maxSide?: number;
+  maxChars?: number;
+  /** Petite version, pour l'image d'une réponse de QCM. */
+  compact?: boolean;
+}) {
   const [value, setValue] = useState(initial ?? "");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -52,7 +68,7 @@ export function ImageField({ name, initial }: { name: string; initial: string | 
     if (!file.type.startsWith("image/")) return setError("Choisissez une image (photo, schéma, capture d'écran…).");
     setBusy(true);
     try {
-      setValue(await compress(file));
+      setValue(await compress(file, maxSide, maxChars));
     } catch {
       setError("Image impossible à utiliser : essayez une image plus petite ou dans un autre format.");
     } finally {
@@ -63,10 +79,40 @@ export function ImageField({ name, initial }: { name: string; initial: string | 
 
   const kb = value.startsWith("data:") ? Math.round((value.length * 3) / 4 / 1024) : null;
 
+  if (compact) {
+    return (
+      <span className="flex shrink-0 items-center gap-1.5">
+        <input type="hidden" name={field} value={value} />
+        {value ? (
+          <>
+            {/* eslint-disable-next-line @next/next/no-img-element -- image data:, pas d'optimisation possible */}
+            <img src={value} alt="Image de la réponse" className="h-10 w-14 rounded border border-stone-200 object-cover" />
+            <button type="button" className="text-xs text-red-700 underline" onClick={() => setValue("")}>
+              Retirer
+            </button>
+          </>
+        ) : (
+          <button
+            type="button"
+            onClick={() => fileRef.current?.click()}
+            disabled={busy}
+            title="Ajouter une image à cette réponse"
+            aria-label="Ajouter une image à cette réponse"
+            className="flex h-10 w-10 items-center justify-center rounded-lg border border-dashed border-stone-300 text-stone-500 hover:border-brand-400 hover:text-brand-700"
+          >
+            <ImagePlus className="h-4 w-4" />
+          </button>
+        )}
+        <input ref={fileRef} id={`${name}-${field}`} type="file" accept="image/*" className="hidden" onChange={(e) => pick(e.target.files?.[0])} />
+        {error && <span className="text-xs text-red-700">{error}</span>}
+      </span>
+    );
+  }
+
   return (
     <div>
       <p className={label}>Illustration (facultative)</p>
-      <input type="hidden" name="image" value={value} />
+      <input type="hidden" name={field} value={value} />
       {value ? (
         <div className="mt-2 overflow-hidden rounded-xl border border-stone-200 bg-stone-50">
           {/* eslint-disable-next-line @next/next/no-img-element -- image locale ou data:, pas d'optimisation possible */}

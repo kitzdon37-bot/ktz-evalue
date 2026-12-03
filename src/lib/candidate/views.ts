@@ -4,6 +4,8 @@
 // Le JavaScript, quand il est disponible, ajoute : chronomètres, envoi automatique
 // à la fin du temps, réessai si le réseau coupe, signaux anti-triche.
 import type { QuestionData } from "@/lib/tests/model";
+import { SHEET_ENGINE_JS } from "@/lib/sheet/engine";
+import { SHEET_CLIENT_JS, SHEET_CSS, sheetField } from "./sheet-view";
 
 export function esc(s: string | null | undefined): string {
   return String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -44,6 +46,7 @@ h1{font-size:27px;line-height:1.2;margin:0 0 8px;letter-spacing:-.025em}h2{font-
 .opt{position:relative;display:flex;gap:14px;align-items:center;border:1.5px solid #e9e5df;border-radius:18px;padding:14px 16px;margin:10px 0;background:#fff;cursor:pointer;-webkit-transition:border-color .15s,box-shadow .15s,transform .15s;transition:border-color .15s,box-shadow .15s,transform .15s}
 .opt:before{content:"";position:absolute;top:0;right:0;bottom:0;left:0;border-radius:inherit;background:var(--b);opacity:0;pointer-events:none;-webkit-transition:opacity .15s;transition:opacity .15s}
 .opt>span{position:relative}.opt .tx{flex:1}
+.oim .tx{display:block}.oi{display:block;max-width:100%;max-height:220px;border-radius:10px;margin:2px 0 6px;background:#fff}
 .opt:hover{border-color:#d8d2c9;box-shadow:0 8px 18px -14px rgba(28,25,23,.35);transform:translateY(-1px)}.opt:active{transform:scale(.99)}
 .opt input{position:absolute;opacity:0;width:1px;height:1px}
 .lt{flex:none;width:36px;height:36px;border-radius:12px;border:1.5px solid #e7e3dd;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:15px;color:#78716c;background:#faf8f5;-webkit-transition:all .15s;transition:all .15s}
@@ -135,7 +138,7 @@ textarea.code:focus{background:#1c1917;box-shadow:none;border:0}
 
 export function layout(opts: { title: string; color?: string | null; body: string; script?: string; banner?: string }) {
   const color = /^#[0-9a-fA-F]{6}$/.test(opts.color ?? "") ? opts.color : "#ea580c";
-  return `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><meta name="theme-color" content="${color}"><title>${esc(opts.title)}</title><style>:root{--b:${color}}${CSS}</style></head><body>${opts.banner ?? ""}<div class="w">${opts.body}</div>${opts.script ? `<script>${opts.script}</script>` : ""}</body></html>`;
+  return `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><meta name="theme-color" content="${color}"><title>${esc(opts.title)}</title><style>:root{--b:${color}}${CSS}${SHEET_CSS}</style></head><body>${opts.banner ?? ""}<div class="w">${opts.body}</div>${opts.script ? `<script>${opts.script}</script>` : ""}</body></html>`;
 }
 
 /** Bandeau de l'aperçu recruteur (rien n'est enregistré). */
@@ -259,9 +262,10 @@ ${v.webcam ? `<label class="ck"><input type="checkbox" name="webcam" value="1" r
 
 // Un choix de réponse : lettre, texte, puis pastille cochée à droite. Les choix apparaissent
 // l'un après l'autre (délai selon leur rang).
-function option(type: string, name: string, value: string, letter: string, text: string, rank: number) {
+function option(type: string, name: string, value: string, letter: string, text: string, rank: number, image?: string | null) {
   const delay = (0.12 + rank * 0.06).toFixed(2);
-  return `<label class="opt" style="-webkit-animation-delay:${delay}s;animation-delay:${delay}s"><input type="${type}" name="${name}" value="${esc(value)}"><span class="lt">${letter}</span><span class="tx">${frenchSpaces(esc(text))}</span><span class="tk"></span></label>`;
+  const img = image ? `<img class="oi" src="${esc(image)}" alt="Réponse ${letter}" decoding="async">` : "";
+  return `<label class="opt${image ? " oim" : ""}" style="-webkit-animation-delay:${delay}s;animation-delay:${delay}s"><input type="${type}" name="${name}" value="${esc(value)}"><span class="lt">${letter}</span><span class="tx">${img}${text ? frenchSpaces(esc(text)) : ""}</span><span class="tk"></span></label>`;
 }
 
 // Petites icônes (traits SVG, quelques octets) pour le type de question.
@@ -274,6 +278,7 @@ const ICONS: Record<string, string> = {
   mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/>',
   sort: '<path d="M7 4v16M7 4L4 7M7 4l3 3M17 20V4M17 20l-3-3M17 20l3-3"/>',
   code: '<path d="M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16"/>',
+  table: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M3 15h18M9 4v16M15 4v16"/>',
 };
 // Typographie française : espace insécable avant ? ! : ; » et après «, pour qu'un « ? » ne se
 // retrouve jamais seul en début de ligne. (Le texte est déjà échappé : « ; » des entités est épargné.)
@@ -304,17 +309,19 @@ export function questionPage(v: {
 }) {
   const q = v.question;
   const choices = new Map((q.choices ?? []).map((c) => [c.id, c.text]));
+  const choiceImages = new Map((q.choices ?? []).map((c) => [c.id, c.image ?? null]));
   const letter = (i: number) => String.fromCharCode(65 + i);
   let field = "";
   let kind = "Réponse écrite";
   let ic = "pen";
+  let sheet: ReturnType<typeof sheetField> | null = null;
   if (q.type === "MCQ_SINGLE" || q.type === "MCQ_MULTI") {
     const type = q.type === "MCQ_SINGLE" ? "radio" : "checkbox";
     kind = q.type === "MCQ_SINGLE" ? "QCM · une seule réponse" : "QCM · plusieurs réponses possibles";
     ic = q.type === "MCQ_SINGLE" ? "list" : "checks";
     field = (v.choiceOrder ?? [])
       .filter((id) => choices.has(id))
-      .map((id, i) => option(type, "choice", id, letter(i), choices.get(id) ?? "", i))
+      .map((id, i) => option(type, "choice", id, letter(i), choices.get(id) ?? "", i, choiceImages.get(id)))
       .join("");
   } else if (q.type === "TRUE_FALSE") {
     kind = "Vrai ou faux";
@@ -350,6 +357,11 @@ export function questionPage(v: {
 <button type="button" class="run" id="run">▶ Exécuter les exemples</button><pre class="out" id="out"></pre>
 <p class="hint">${hiddenCount > 0 ? `${hiddenCount} autre(s) test(s), cachés, vérifieront aussi votre code après l’envoi.` : "Votre code sera vérifié automatiquement après l’envoi."}</p>
 <script type="text/plain" id="wk">${WORKER_JS}</script>`;
+  } else if (q.type === "SPREADSHEET" && q.correctAnswer?.sheet) {
+    kind = "Exercice tableur · Excel";
+    ic = "table";
+    sheet = sheetField(q.correctAnswer.sheet);
+    field = sheet.html;
   } else {
     if (q.type === "ORAL") {
       kind = "Question orale";
@@ -396,8 +408,9 @@ ${
     pv: v.preview ? v.preview.nextUrl : 0,
     fn: q.type === "CODE" ? (q.correctAnswer?.code?.functionName ?? "") : undefined,
     ex: q.type === "CODE" ? (q.correctAnswer?.code?.tests ?? []).filter((t) => !t.hidden).map((t) => ({ a: t.args, e: t.expected })) : undefined,
+    sg: sheet ? sheet.given : undefined,
   }).replace(/</g, "\\u003c");
-  return layout({ title: `Question ${v.index} / ${v.total}`, color: v.color, body, script: `var K=${cfg};${CLIENT_JS}`, banner: v.preview?.banner });
+  return layout({ title: `Question ${v.index} / ${v.total}`, color: v.color, body, script: `var K=${cfg};${CLIENT_JS}${sheet ? SHEET_ENGINE_JS + SHEET_CLIENT_JS : ""}`, banner: v.preview?.banner });
 }
 
 // Script du candidat, écrit en JavaScript ancien (ES5) pour les vieux navigateurs.
@@ -422,10 +435,10 @@ if(rf){rf.setAttribute('stroke-dashoffset',(C*(1-Math.max(0,qr)/K.qt)).toFixed(2
 if((qr<=0||tr<=0)&&!sending){show('wa','Temps écoulé : votre réponse est envoyée.');send(fields())}}
 setInterval(tick,1000);
 var opts=f.querySelectorAll('.opt'),ins=f.querySelectorAll('.opt input'),ans=f.querySelector('.ans'),cnt=document.getElementById('cnt');
-function answered(){if(K.ty=='ORDERING')return true;for(var i=0;i<ins.length;i++){if(ins[i].checked)return true}return !!(ans&&ans.value.replace(/\\s/g,''))}
+function answered(){if(K.ty=='ORDERING')return true;if(K.ty=='SPREADSHEET'){var sv=document.getElementById('shv');return !!(sv&&sv.value&&sv.value!='{}')}for(var i=0;i<ins.length;i++){if(ins[i].checked)return true}return !!(ans&&ans.value.replace(/\\s/g,''))}
 function refresh(){for(var i=0;i<opts.length;i++){var on=opts[i].querySelector('input').checked;opts[i].className=on?'opt on':'opt'}
 if(!sending)b.innerHTML=answered()?'Valider ma réponse':'Passer cette question';if(cnt&&ans){var n=ans.value.length;cnt.innerHTML=n?n+' caractère'+(n>1?'s':''):''}}
-for(var j=0;j<ins.length;j++){ins[j].onchange=refresh}if(ans){ans.oninput=refresh;ans.onkeyup=refresh}refresh();
+window.KTZr=refresh;window.KTZev=ev;window.KTZshow=show;for(var j=0;j<ins.length;j++){ins[j].onchange=refresh}if(ans){ans.oninput=refresh;ans.onkeyup=refresh}refresh();
 var touch='ontouchstart' in window;if(!touch){var kb=document.getElementById('kb');if(kb){kb.innerHTML=ins.length?'Astuce : touches A, B, C… pour choisir, Entrée pour valider':(K.ty=='SHORT_ANSWER'||K.ty=='ORDERING'?'Entrée pour valider':'Ctrl + Entrée pour valider');kb.style.display='block'}}
 document.onkeydown=function(e){e=e||window.event;var k=e.keyCode||e.which,t=e.target||e.srcElement,tag=(t&&t.tagName||'').toLowerCase();
 if(k==13&&(tag!='textarea'||e.ctrlKey||e.metaKey)){if(e.preventDefault)e.preventDefault();if(!sending)send(fields());return false}

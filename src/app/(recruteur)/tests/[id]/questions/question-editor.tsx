@@ -8,6 +8,7 @@ import {
   isMcq,
   LEVEL_LABELS,
   LEVELS,
+  MAX_CHOICE_IMAGE_CHARS,
   QUESTION_TYPE_LABELS,
   RUBRIC_GRADED,
   type QuestionData,
@@ -15,6 +16,7 @@ import {
 import { MAX_CHOICES, MAX_CODE_TESTS, MAX_CRITERIA, MAX_ORDER_ITEMS } from "@/lib/tests/question-form";
 import { deleteQuestion, moveQuestion, regenerateQuestionAction, updateQuestion } from "../../actions";
 import { ImageField } from "./image-field";
+import { SheetEditor } from "./sheet-editor";
 
 export type EditorQuestion = QuestionData & { id: string; isReserve: boolean; origin: string; problems: string[] };
 
@@ -53,6 +55,7 @@ export function QuestionEditor({
   const choices = pad(q.choices ?? [], mcq ? Math.min(MAX_CHOICES, Math.max(4, (q.choices?.length ?? 0) + 1)) : 0, () => ({
     id: "",
     text: "",
+    image: null as string | null | undefined,
   }));
   const criteria = pad(q.rubric?.criteria ?? [], Math.min(MAX_CRITERIA, (q.rubric?.criteria.length ?? 0) + 1), () => ({
     label: "",
@@ -131,10 +134,21 @@ export function QuestionEditor({
                       placeholder={`Choix ${i + 1}`}
                       className={input}
                     />
+                    <ImageField
+                      name={`${name}-c${i}`}
+                      initial={c.image ?? null}
+                      field={`choice_image_${i}`}
+                      maxSide={420}
+                      maxChars={MAX_CHOICE_IMAGE_CHARS}
+                      compact
+                    />
                   </div>
                 ))}
               </div>
-              <p className="mt-1 text-xs text-stone-500">Laissez un champ vide pour supprimer ce choix.</p>
+              <p className="mt-1 text-xs text-stone-500">
+                Laissez un champ vide pour supprimer ce choix. Le bouton image ajoute une image à la réponse (graphique, photo, schéma…) : le
+                texte devient alors facultatif.
+              </p>
             </fieldset>
           )}
 
@@ -209,6 +223,17 @@ export function QuestionEditor({
                 )}
               </div>
               <p className="mt-1 text-xs text-stone-500">Laissez un champ vide pour le retirer ; enregistrez pour ajouter une ligne.</p>
+            </fieldset>
+          )}
+
+          {q.type === "SPREADSHEET" && (
+            <fieldset className="space-y-2">
+              <legend className={label}>Exercice tableur (type Excel)</legend>
+              <p className="text-xs text-stone-500">
+                Le candidat voit cette feuille sans les cellules à remplir, et doit les compléter (valeur ou formule). La correction est
+                automatique : sa feuille est recalculée et comparée à la vôtre.
+              </p>
+              <SheetEditor initial={q.correctAnswer?.sheet} />
             </fieldset>
           )}
 

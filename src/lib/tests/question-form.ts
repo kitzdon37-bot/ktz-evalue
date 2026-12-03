@@ -5,8 +5,11 @@ import {
   isAllowedImage,
   isMcq,
   LEVELS,
+  MAX_CHOICE_IMAGE_CHARS,
   RUBRIC_GRADED,
+  SheetSpecSchema,
   type Level,
+  type SheetSpec,
   type QuestionData,
   type QuestionType,
 } from "./model";
@@ -69,10 +72,12 @@ export function parseQuestionForm(type: QuestionType, fd: FormData): QuestionDat
     const single = str(fd, "correct");
     for (let i = 0; i < MAX_CHOICES; i++) {
       const text = str(fd, `choice_${i}`);
-      if (!text) continue;
+      const img = str(fd, `choice_image_${i}`);
+      const image = isAllowedImage(img, MAX_CHOICE_IMAGE_CHARS) ? img : null;
+      if (!text && !image) continue;
       // Les identifiants sont renumérotés pour rester a, b, c… sans trou.
       const id = choiceId(choices.length);
-      choices.push({ id, text });
+      choices.push(image ? { id, text, image } : { id, text });
       const isCorrect = type === "MCQ_SINGLE" ? single === String(i) : fd.get(`correct_${i}`) === "on";
       if (isCorrect) correct.push(id);
     }
@@ -123,6 +128,17 @@ export function parseQuestionForm(type: QuestionType, fd: FormData): QuestionDat
     };
   }
 
+  if (type === "SPREADSHEET") {
+    let raw: unknown = null;
+    try {
+      raw = JSON.parse(String(fd.get("sheet") ?? ""));
+    } catch {
+      raw = null;
+    }
+    const parsed = SheetSpecSchema.safeParse(raw);
+    data.correctAnswer = parsed.success ? { sheet: parsed.data } : { sheet: blankSheet() };
+  }
+
   if (RUBRIC_GRADED.includes(type)) {
     const criteria = [];
     for (let i = 0; i < MAX_CRITERIA; i++) {
@@ -136,6 +152,23 @@ export function parseQuestionForm(type: QuestionType, fd: FormData): QuestionDat
   return data;
 }
 
+// Feuille d'exemple proposée pour un nouvel exercice tableur (petite facture à compléter).
+export function blankSheet(): SheetSpec {
+  return {
+    rows: 6,
+    cols: 4,
+    cells: {
+      A1: "Article", B1: "Quantité", C1: "Prix unitaire (FCFA)", D1: "Montant (FCFA)",
+      A2: "Riz (sac 5 kg)", B2: "3", C2: "4500", D2: "=B2*C2",
+      A3: "Huile (1 L)", B3: "2", C3: "1750", D3: "=B3*C3",
+      A4: "Savon", B4: "10", C4: "250", D4: "=B4*C4",
+      A5: "TOTAL", D5: "=SOMME(D2:D4)",
+    },
+    targets: [{ cell: "D2", formula: true }, { cell: "D3", formula: true }, { cell: "D4", formula: true }, { cell: "D5", formula: true }],
+    tolerance: 0.01,
+  };
+}
+
 // Question vide créée par « Ajouter une question ».
 export function blankQuestion(type: QuestionType, difficulty: Level): QuestionData {
   const open = RUBRIC_GRADED.includes(type);
@@ -144,6 +177,13 @@ export function blankQuestion(type: QuestionType, difficulty: Level): QuestionDa
       type, prompt: "", image: null, explanation: null, difficulty, rubric: null,
       choices: [0, 1, 2, 3].map((i) => ({ id: choiceId(i), text: "" })),
       correctAnswer: null, suggestedTimeSec: 90, points: 2,
+    };
+  }
+  if (type === "SPREADSHEET") {
+    return {
+      type, prompt: "", image: null, explanation: null, difficulty, rubric: null, choices: null,
+      correctAnswer: { sheet: blankSheet() },
+      suggestedTimeSec: 300, points: 4,
     };
   }
   if (type === "CODE") {

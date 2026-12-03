@@ -182,6 +182,7 @@ enum QuestionType {
   ORAL
   ORDERING // remettre des éléments dans l'ordre (interactif)
   CODE // exercice de programmation, vérifié par des tests automatiques
+  SPREADSHEET // exercice tableur (type Excel), corrigé en recalculant la feuille
 }
 
 enum QuestionOrigin {

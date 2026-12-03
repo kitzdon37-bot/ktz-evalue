@@ -67,6 +67,18 @@ function describe(q: QuestionData, content: AnswerContent | null): { given: stri
         expected: `Fonction ${correct?.code?.functionName ?? ""} qui passe tous les tests`,
       };
     }
+    case "SPREADSHEET": {
+      const results = content?.sheetResults ?? [];
+      const ok = results.filter((x) => x.ok).length;
+      return {
+        given: content?.sheet
+          ? `${results.map((x) => `${x.cell} : ${x.got || "vide"}${x.ok ? " ✓" : " ✗"}`).join(" ; ")} — ${ok}/${results.length} cellule(s) juste(s)`
+          : none,
+        expected: results.length
+          ? results.map((x) => `${x.cell} = ${x.expected}`).join(" ; ")
+          : (correct?.sheet?.targets ?? []).map((t) => t.cell).join(", "),
+      };
+    }
     default:
       // Réponse écrite, mise en situation, oral : notée selon la grille de correction.
       return { given: content?.text?.trim() || none, expected: "Notée selon la grille de correction" };

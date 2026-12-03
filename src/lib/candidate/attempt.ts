@@ -12,6 +12,7 @@ import { notifyRecruiterOfCompletion, thankCandidate } from "@/lib/messages";
 import { analyzeAttempt, processGradingQueue } from "@/lib/results";
 import { drawQuestions, type DrawnQuestion } from "./draw";
 import { codePoints, MAX_CODE_CHARS, runCodeTests } from "@/lib/scoring/code-runner";
+import { cleanEntries, gradeSheet } from "@/lib/scoring/sheet";
 
 // Marge accordée pour la latence réseau (3G) avant de considérer un temps comme dépassé.
 const GRACE_SEC = 15;
@@ -134,7 +135,7 @@ export async function enforceTime(inv: LoadedInvitation, attempt: LoadedAttempt)
   return current;
 }
 
-function readContent(type: QuestionType, form: FormData, choiceOrder: string[] | null): AnswerContent | null {
+function readContent(type: QuestionType, form: FormData, choiceOrder: string[] | null, q?: QuestionData): AnswerContent | null {
   if (type === "MCQ_SINGLE" || type === "MCQ_MULTI") {
     const valid = new Set(choiceOrder ?? []);
     const ids = form
@@ -153,6 +154,18 @@ function readContent(type: QuestionType, form: FormData, choiceOrder: string[] |
   if (type === "CODE") {
     const code = String(form.get("code") ?? "").slice(0, MAX_CODE_CHARS);
     return code.trim() ? { code } : null;
+  }
+  if (type === "SPREADSHEET") {
+    const spec = q?.correctAnswer?.sheet;
+    if (!spec) return null;
+    let raw: unknown = null;
+    try {
+      raw = JSON.parse(String(form.get("sheet") ?? "{}").slice(0, 60_000));
+    } catch {
+      raw = null;
+    }
+    const sheet = cleanEntries(spec, raw);
+    return Object.keys(sheet).length ? { sheet } : null;
   }
   const text = String(form.get("text") ?? "").slice(0, 10_000);
   return text.trim() ? { text } : null;
@@ -182,6 +195,12 @@ async function autoGrade(q: QuestionData, content: AnswerContent | null): Promis
     const tests = await runCodeTests(content.code, spec);
     return { score: codePoints(tests, q.points), content: { ...content, tests } };
   }
+  if (q.type === "SPREADSHEET") {
+    const spec = q.correctAnswer?.sheet;
+    if (!content?.sheet || !spec) return { score: 0, content };
+    const { score, results } = gradeSheet(spec, content.sheet, q.points);
+    return { score, content: { ...content, sheetResults: results } };
+  }
   return { score: gradeClosed(q, content), content };
 }
 
@@ -193,7 +212,7 @@ export async function submitAnswer(inv: LoadedInvitation, attempt: LoadedAttempt
   if (attempt.status !== "IN_PROGRESS" || questionId !== currentId) return attempt;
   const q = questionIndex(inv).get(questionId);
   if (!q) return attempt;
-  const content = readContent(q.data.type, form, order[attempt.currentIndex].choiceOrder);
+  const content = readContent(q.data.type, form, order[attempt.currentIndex].choiceOrder, q.data);
   return saveAnswerAndAdvance(inv, attempt, questionId, content, { expired: false, advanceStart: new Date() });
 }
 
