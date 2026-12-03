@@ -36,10 +36,10 @@ export function GenerateMissing({
     setFinished(false);
     setFailed([]);
     const skip: string[] = [];
-    const retried = new Set<string>();
+    const tries = new Map<string, number>();
     let total = 0;
-    // Garde-fou : au plus 4 étapes par compétence (lots de 10 questions + un nouvel essai).
-    for (let i = 0; i < skillsToDo * 4 + 2; i++) {
+    // Garde-fou : au plus 6 étapes par compétence (lots de 10 questions + nouveaux essais).
+    for (let i = 0; i < skillsToDo * 6 + 2; i++) {
       setStep(i + 1);
       setCurrent("…");
       let r;
@@ -51,12 +51,13 @@ export function GenerateMissing({
       if (r.done) break;
       if (r.skillName) setCurrent(r.skillName);
       if (r.error) {
-        // Premier échec d'une compétence (souvent la limite par minute de l'IA gratuite) :
-        // on patiente 20 s puis on réessaie, avant de l'abandonner.
-        if (r.skillId && !retried.has(r.skillId)) {
-          retried.add(r.skillId);
-          setCurrent(`${r.skillName} (nouvel essai dans 20 s)`);
-          await new Promise((res) => setTimeout(res, 20_000));
+        // Échec d'une compétence (le plus souvent la limite par minute de l'IA gratuite) :
+        // on patiente 30 s puis on réessaie, jusqu'à 3 fois, avant de l'abandonner.
+        const n = r.skillId ? (tries.get(r.skillId) ?? 0) : 3;
+        if (r.skillId && n < 3) {
+          tries.set(r.skillId, n + 1);
+          setCurrent(`${r.skillName} (limite de l'IA gratuite : nouvel essai dans 30 s)`);
+          await new Promise((res) => setTimeout(res, 30_000));
           continue;
         }
         if (r.skillId) skip.push(r.skillId);

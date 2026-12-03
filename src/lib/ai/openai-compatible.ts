@@ -19,6 +19,8 @@ type Config = {
   /** Modèle par défaut, remplaçable par une variable de .env.local (ex. MISTRAL_MODEL). */
   model: string;
   modelVar: string;
+  /** Modèles de secours, essayés quand le principal a atteint sa limite par minute. */
+  fallbackModels?: string[];
   /** Variable de confirmation : « oui » = le compte protège les données (réponses de candidats autorisées). */
   personalDataVar: string;
 };
@@ -58,14 +60,20 @@ export function openAiCompatibleProvider(cfg: Config): AiProvider {
   const model = () => process.env[cfg.modelVar]?.trim() || cfg.model;
   const apiKey = () => [cfg.keyVar, ...(cfg.keyAliases ?? [])].map((v) => process.env[v]?.trim()).find(Boolean) ?? "";
 
+  // Modèles essayés dans l'ordre : le principal, puis ceux de secours. Sur la formule gratuite,
+  // chaque modèle a son propre quota par minute : quand l'un est épuisé (erreur 429), on passe
+  // aussitôt au suivant au lieu d'attendre.
+  const models = () => [...new Set([model(), ...(cfg.fallbackModels ?? [])])];
+
   async function call(system: string, prompt: string, maxTokens: number) {
     let res: Response | undefined;
-    for (let attempt = 0; attempt <= MAX_RATE_RETRIES; attempt++) {
-      res = await fetch(`${cfg.baseUrl}/chat/completions`, {
+    let usedModel = model();
+    const send = (m: string) =>
+      fetch(`${cfg.baseUrl}/chat/completions`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey()}` },
         body: JSON.stringify({
-          model: model(),
+          model: m,
           temperature: 0.4,
           max_tokens: maxTokens,
           response_format: { type: "json_object" },
@@ -76,11 +84,20 @@ export function openAiCompatibleProvider(cfg: Config): AiProvider {
         }),
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
-      // Limite par minute de la formule gratuite : on patiente le temps indiqué, puis on réessaie.
-      if (res.status !== 429 || attempt === MAX_RATE_RETRIES) break;
-      const wait = retryDelayMs(res.headers.get("retry-after"), await res.clone().text());
-      if (wait === null || wait > MAX_WAIT_MS) break;
-      await new Promise((r) => setTimeout(r, wait));
+    for (let attempt = 0; attempt <= MAX_RATE_RETRIES; attempt++) {
+      let shortestWait: number | null = null;
+      for (const m of models()) {
+        usedModel = m;
+        res = await send(m);
+        if (res.status !== 429) break;
+        const wait = retryDelayMs(res.headers.get("retry-after"), await res.clone().text());
+        if (wait !== null) shortestWait = shortestWait === null ? wait : Math.min(shortestWait, wait);
+      }
+      // Tous les modèles sont à leur limite : on patiente si c'est court, sinon l'erreur remonte
+      // (la page réessaiera un peu plus tard, sans dépasser la durée maximale d'une requête).
+      if (!res || res.status !== 429 || attempt === MAX_RATE_RETRIES) break;
+      if (shortestWait === null || shortestWait > MAX_WAIT_MS) break;
+      await new Promise((r) => setTimeout(r, shortestWait));
     }
     if (!res) throw new Error(`${cfg.name} : pas de réponse.`);
     if (!res.ok) {
@@ -96,7 +113,7 @@ export function openAiCompatibleProvider(cfg: Config): AiProvider {
     if (choice?.finish_reason === "length") throw new Error(`${cfg.name} : réponse incomplète (trop longue).`);
     return {
       text: choice?.message?.content ?? "",
-      model: body.model ?? model(),
+      model: body.model ?? usedModel,
       inputTokens: body.usage?.prompt_tokens ?? 0,
       outputTokens: body.usage?.completion_tokens ?? 0,
     };
@@ -158,5 +175,7 @@ export const groqProvider = openAiCompatibleProvider({
   baseUrl: "https://api.groq.com/openai/v1",
   model: "openai/gpt-oss-120b",
   modelVar: "GROQ_MODEL",
+  // Formule gratuite : 8 000 tokens/minute PAR modèle → 3 modèles ≈ 3 fois plus de capacité.
+  fallbackModels: ["openai/gpt-oss-20b", "qwen/qwen3.8-27b"],
   personalDataVar: "GROQ_DONNEES_PROTEGEES",
 });

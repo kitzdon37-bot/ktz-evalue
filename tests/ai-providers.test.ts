@@ -67,6 +67,22 @@ describe("IA gratuites (Mistral, Groq)", () => {
     expect(out).toContain("120 bénéficiaires");
   });
 
+  it("Groq passe aussitôt au modèle suivant quand le premier a atteint sa limite par minute", async () => {
+    vi.stubEnv("GROQ_API_KEY", "cle-de-test");
+    vi.stubEnv("GROQ_MODEL", "");
+    const limit = new Response(JSON.stringify({ error: { message: "Rate limit reached. Please try again in 25.2s." } }), { status: 429 });
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(limit)
+      .mockResolvedValueOnce(reply('{"questions":[{"prompt":"Q1","points":1}]}'));
+    vi.stubGlobal("fetch", fetchMock);
+    const r = await groqProvider.generate(req);
+    expect(r.data.questions[0].prompt).toBe("Q1");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).model).toBe("openai/gpt-oss-120b");
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body).model).toBe("openai/gpt-oss-20b");
+  });
+
   it("renvoie des questions vérifiées, sans coût", async () => {
     vi.stubEnv("MISTRAL_API_KEY", "cle-de-test");
     const fetchMock = vi.fn().mockResolvedValue(reply('{"questions":[{"prompt":"Q1","points":1}]}'));
