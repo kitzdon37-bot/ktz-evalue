@@ -13,6 +13,8 @@ type Config = {
   name: string;
   /** Variable de .env.local qui contient la clé. */
   keyVar: string;
+  /** Autres noms acceptés pour la clé (ex. faute de frappe déjà enregistrée sur l'hébergeur). */
+  keyAliases?: string[];
   baseUrl: string;
   /** Modèle par défaut, remplaçable par une variable de .env.local (ex. MISTRAL_MODEL). */
   model: string;
@@ -52,13 +54,14 @@ export function extractJson(text: string): unknown {
 
 export function openAiCompatibleProvider(cfg: Config): AiProvider {
   const model = () => process.env[cfg.modelVar]?.trim() || cfg.model;
+  const apiKey = () => [cfg.keyVar, ...(cfg.keyAliases ?? [])].map((v) => process.env[v]?.trim()).find(Boolean) ?? "";
 
   async function call(system: string, prompt: string, maxTokens: number) {
     let res: Response | undefined;
     for (let attempt = 0; attempt <= MAX_RATE_RETRIES; attempt++) {
       res = await fetch(`${cfg.baseUrl}/chat/completions`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${process.env[cfg.keyVar]}` },
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey()}` },
         body: JSON.stringify({
           model: model(),
           temperature: 0.4,
@@ -103,7 +106,7 @@ export function openAiCompatibleProvider(cfg: Config): AiProvider {
     get personalData() {
       return isConfirmed(process.env[cfg.personalDataVar]);
     },
-    isConfigured: () => Boolean(process.env[cfg.keyVar]?.trim()),
+    isConfigured: () => Boolean(apiKey()),
 
     async generate<T extends z.ZodType>(req: StructuredRequest<T>): Promise<StructuredResult<z.infer<T>>> {
       // Le format attendu est décrit par un schéma JSON, puis la réponse est vérifiée (zod).
@@ -148,6 +151,8 @@ export const mistralProvider = openAiCompatibleProvider({
 export const groqProvider = openAiCompatibleProvider({
   name: "groq",
   keyVar: "GROQ_API_KEY",
+  // Nom utilisé sur Netlify pour KTZ Évalue (avec un P) : accepté aussi.
+  keyAliases: ["GROP_API_KEY"],
   baseUrl: "https://api.groq.com/openai/v1",
   model: "openai/gpt-oss-120b",
   modelVar: "GROQ_MODEL",

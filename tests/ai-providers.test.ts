@@ -47,6 +47,14 @@ describe("IA gratuites (Mistral, Groq)", () => {
     expect(groqProvider.personalData).toBe(false);
   });
 
+  it("accepte aussi la clé Groq enregistrée sous le nom GROP_API_KEY", () => {
+    vi.stubEnv("GROQ_API_KEY", "");
+    vi.stubEnv("GROP_API_KEY", "");
+    expect(groqProvider.isConfigured()).toBe(false);
+    vi.stubEnv("GROP_API_KEY", "cle-de-test");
+    expect(groqProvider.isConfigured()).toBe(true);
+  });
+
   it("retire emails, liens et numéros de téléphone des réponses, sans toucher aux montants", () => {
     const out = redactPersonalData(
       "Contactez-moi : jean.dupont@gmail.com, +236 72 65 36 66 ou 75 12 34 56, voir https://exemple.com/cv. Budget : 15 000 000 FCFA, 120 bénéficiaires.",
