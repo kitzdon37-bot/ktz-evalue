@@ -107,8 +107,8 @@ export type CodeTest = z.infer<typeof CodeTestSchema>;
 // y compris la bonne solution dans les cellules « à remplir » (targets) ; le candidat voit la
 // feuille sans ces cellules (jamais envoyées au navigateur) et doit les compléter. La note compare
 // les valeurs calculées ; « formula » exige une formule (=…) plutôt qu'un nombre tapé à la main.
-export const MAX_SHEET_ROWS = 15;
-export const MAX_SHEET_COLS = 8;
+export const MAX_SHEET_ROWS = 30;
+export const MAX_SHEET_COLS = 12;
 export const SheetTargetSchema = z.object({ cell: z.string().regex(/^[A-Z]{1,2}\d{1,2}$/), formula: z.boolean().default(false) });
 export const SheetSpecSchema = z.object({
   rows: z.number().int().min(2).max(MAX_SHEET_ROWS),

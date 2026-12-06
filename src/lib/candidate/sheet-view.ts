@@ -33,7 +33,7 @@ export function sheetField(spec: SheetSpec): { html: string; given: Record<strin
     rows += "</tr>";
   }
   const formulaCells = spec.targets.filter((t) => t.formula).map((t) => t.cell);
-  const html = `<div class="sh"><div class="shb"><b id="shn">A1</b><span id="shx">Touchez une cellule orange pour la remplir</span></div>
+  const html = `<div class="sh"><div class="shb"><b id="shn">A1</b><span id="shx">Touchez une cellule orange pour la remplir</span><button type="button" id="shf" class="shf">Plein écran</button></div>
 <div class="shw"><table class="sht"><thead>${head}</thead><tbody>${rows}</tbody></table></div></div>
 <input type="hidden" name="sheet" id="shv" value="{}">
 <p class="hint">Cellules <b class="tgc">orange</b> : à compléter (${spec.targets.map((t) => t.cell).join(", ")}). Tapez un nombre, un texte ou une formule qui commence par « = », par exemple <code>=SOMME(B2:B5)</code>, <code>=MOYENNE(…)</code>, <code>=SI(…)</code>.${formulaCells.length ? ` Formule obligatoire en ${formulaCells.join(", ")}.` : ""}</p>`;
@@ -44,7 +44,9 @@ export const SHEET_CSS = `.sh{border:1px solid #e7e5e4;border-radius:14px;overfl
 .shb{display:flex;align-items:center;gap:10px;padding:8px 12px;background:#f5f5f4;border-bottom:1px solid #e7e5e4;font-size:13px;min-height:38px}
 .shb b{min-width:34px;padding:2px 6px;border-radius:6px;background:#fff;border:1px solid #d6d3d1;text-align:center;font-size:12px}
 .shb span{color:#57534e;font-family:ui-monospace,Menlo,Consolas,monospace;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.shb span{flex:1}.shf{margin-left:auto;border:1px solid #d6d3d1;background:#fff;border-radius:8px;padding:4px 10px;font:inherit;font-size:12px;font-weight:600;color:#44403c;white-space:nowrap}
 .shw{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.sh.fs{position:fixed;top:0;left:0;right:0;bottom:0;z-index:60;margin:0;border-radius:0;display:flex;flex-direction:column}.sh.fs .shw{flex:1;overflow:auto}.sh.fs .sht td{min-width:110px}
 .sht{border-collapse:collapse;font-size:14px;min-width:100%}
 .sht th{background:#f5f5f4;color:#78716c;font-weight:600;font-size:12px;padding:4px 6px;border:1px solid #e7e5e4;text-align:center}
 .sht th.rn,.sht th.cn{width:34px}
@@ -77,10 +79,14 @@ for(var i=0;i<ins.length;i++){(function(el){
 el.onfocus=function(){cur=el;el.value=raw[el.getAttribute('data-c')]||'';bar(el)};
 el.oninput=function(){shx.innerHTML=el.value.replace(/&/g,'&amp;').replace(/</g,'&lt;')||'(vide)'};
 el.onblur=function(){cur=null;commit(el)};
-el.onkeydown=function(e){e=e||window.event;var k=e.keyCode||e.which;if(k==13||k==9){if(e.preventDefault)e.preventDefault();if(e.stopPropagation)e.stopPropagation();
+el.onkeydown=function(e){e=e||window.event;var k=e.keyCode||e.which;
+if(k==38||k==40){var p=pos(el),t=null;if(p){for(var r=p.r+(k==40?1:-1);r>=1&&r<=99;r+=(k==40?1:-1)){t=find(p.c,r);if(t)break;if(!document.querySelector('[data-c="'+p.c+r+'"],[data-g="'+p.c+r+'"]'))break}}
+if(t){if(e.preventDefault)e.preventDefault();el.blur();t.focus();return false}}if(k==13||k==9){if(e.preventDefault)e.preventDefault();if(e.stopPropagation)e.stopPropagation();
 var n=k==9?nextRight(el):nextDown(el);el.blur();if(n)n.focus();return false}};
 el.onpaste=function(e){if(window.KTZev)window.KTZev('PASTE');if(K.bp){if(e&&e.preventDefault)e.preventDefault();if(window.KTZshow)window.KTZshow('er','Le copier-coller est désactivé pour ce test.');return false}};
 })(ins[i])}
 calc();
+var sh=document.querySelector('.sh'),shf=document.getElementById('shf');
+if(sh&&shf)shf.onclick=function(){var on=sh.className.indexOf(' fs')<0;sh.className=on?sh.className+' fs':sh.className.replace(/ fs/g,'');shf.innerHTML=on?'Réduire':'Plein écran';document.body.style.overflow=on?'hidden':''};
 var first=document.querySelector('.tg input');if(first&&!('ontouchstart' in window))try{first.focus()}catch(e){}
 })();`;

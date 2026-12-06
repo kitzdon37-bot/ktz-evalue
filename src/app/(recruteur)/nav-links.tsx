@@ -2,12 +2,13 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Building2, ClipboardList, LayoutDashboard, Library } from "lucide-react";
+import { Building2, ClipboardList, FileSpreadsheet, LayoutDashboard, Library } from "lucide-react";
 
 const NAV = [
   { href: "/tableau-de-bord", label: "Tableau de bord", short: "Accueil", icon: LayoutDashboard },
   { href: "/tests", label: "Tests", short: "Tests", icon: ClipboardList },
   { href: "/bibliotheque", label: "Bibliothèque", short: "Bibliothèque", icon: Library },
+  { href: "/tableur", label: "Tableur", short: "Tableur", icon: FileSpreadsheet },
   { href: "/entreprise", label: "Entreprise", short: "Entreprise", icon: Building2 },
 ];
 
@@ -22,8 +23,8 @@ export function NavLinks() {
 
 function NavList({ pathname }: { pathname: string }) {
   return (
-    // Téléphone : 4 onglets égaux (icône + nom court), tous visibles sans défiler.
-    <nav className="grid grid-cols-4 gap-1 sm:flex" aria-label="Navigation principale">
+    // Téléphone : 5 onglets égaux (icône + nom court), tous visibles sans défiler.
+    <nav className="grid grid-cols-5 gap-1 sm:flex" aria-label="Navigation principale">
       {NAV.map(({ href, label, short, icon: Icon }) => {
         const active = pathname === href || pathname.startsWith(`${href}/`);
         return (
