@@ -91,6 +91,27 @@ const colName = (i: number) => {
 };
 const key = (p: Pos) => colName(p.c) + (p.r + 1);
 
+/** Décale les références d'une formule (B2 → C3 pour dc=1, dr=1), sauf celles bloquées par « $ »
+ *  et le texte entre guillemets. Une référence qui sortirait de la feuille devient #REF!. */
+export function shiftRefs(formula: string, dc: number, dr: number): string {
+  return formula
+    .split(/("[^"]*")/)
+    .map((part) =>
+      part.startsWith('"')
+        ? part
+        : part.replace(/(\$?)([A-Z]{1,2})(\$?)(\d+)(?![\d(A-Za-z_.])/g, (m, dcol: string, col: string, drow: string, row: string, offset: number, all: string) => {
+            // Lettres collées à un nom de fonction (ex. LOG10) : on ne touche pas
+            if (offset > 0 && /[A-Za-z_.]/.test(all[offset - 1])) return m;
+            const c0 = col.split("").reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0) - 1;
+            const c = dcol ? c0 : c0 + dc;
+            const r = drow ? Number(row) : Number(row) + dr;
+            if (c < 0 || r < 1) return "#REF!";
+            return `${dcol}${colName(c)}${drow}${r}`;
+          }),
+    )
+    .join("");
+}
+
 export function ExcelSheet() {
   const engine = useMemo(() => loadSheetEngine(), []);
   const [rows, setRows] = useState(30);
@@ -103,9 +124,11 @@ export function ExcelSheet() {
   const [full, setFull] = useState(false);
   const [help, setHelp] = useState(false);
   const [loaded, setLoaded] = useState(false);
+  const [kbPos, setKbPos] = useState({ top: 24, left: 40 });
   const history = useRef<Cells[]>([]);
   const gridRef = useRef<HTMLDivElement>(null);
   const kb = useRef<HTMLInputElement>(null);
+  const copied = useRef<{ c: number; r: number; text: string } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const values = useMemo(() => engine.evaluate(cells), [engine, cells]);
@@ -187,6 +210,8 @@ export function ExcelSheet() {
       const cell = document.getElementById(`cell-${key(q)}`);
       const box = gridRef.current;
       if (!cell || !box) return;
+      // Le champ clavier suit la cellule choisie : taper ne fait jamais défiler ailleurs
+      setKbPos({ top: cell.offsetTop, left: cell.offsetLeft });
       // Fait défiler la grille seulement (pas la page)
       const cr = cell.getBoundingClientRect();
       const br = box.getBoundingClientRect();
@@ -237,10 +262,17 @@ export function ExcelSheet() {
       for (let c = range.c1; c <= range.c2; c++) line.push(cells[key({ c, r })] ?? "");
       lines.push(line.join("\t"));
     }
-    return lines.join("\n");
+    const text = lines.join("\n");
+    copied.current = { c: range.c1, r: range.r1, text };
+    return text;
   };
-  const pasteText = (text: string) => {
-    const lines = text.replace(/\r/g, "").replace(/\n$/, "").split("\n");
+  const pasteText = (raw: string) => {
+    const text = raw.replace(/\r/g, "").replace(/\n$/, "");
+    const lines = text.split("\n");
+    // Collé depuis cette feuille : les formules se décalent comme dans Excel (B2 → C2)
+    const from = copied.current?.text === text ? copied.current : null;
+    const dc = from ? sel.c - from.c : 0;
+    const dr = from ? sel.r - from.r : 0;
     const ch: Cells = {};
     let maxR = 0;
     let maxC = 0;
@@ -248,7 +280,7 @@ export function ExcelSheet() {
       line.split("\t").forEach((v, j) => {
         const p = { c: sel.c + j, r: sel.r + i };
         if (p.c < MAX_COLS && p.r < MAX_ROWS) {
-          ch[key(p)] = v;
+          ch[key(p)] = from && v.startsWith("=") ? shiftRefs(v, dc, dr) : v;
           maxR = Math.max(maxR, p.r + 1);
           maxC = Math.max(maxC, p.c + 1);
         }
@@ -551,7 +583,8 @@ export function ExcelSheet() {
             autoComplete="off"
             spellCheck={false}
             aria-label={`Cellule ${selKey}`}
-            className="pointer-events-none fixed left-0 top-0 h-px w-px opacity-0"
+            style={{ top: kbPos.top, left: kbPos.left }}
+            className="pointer-events-none absolute h-7 w-24 border-0 p-0 opacity-0"
           />
           <table className="border-collapse text-sm">
             <thead>
