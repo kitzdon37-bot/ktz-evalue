@@ -460,20 +460,20 @@ export function ExcelSheet() {
 
   const selKey = key(sel);
   const barValue = editing ? draft : (cells[selKey] ?? "");
-  const tb = "inline-flex items-center gap-1.5 rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-stone-700 hover:bg-stone-50";
+  const tb = "inline-flex shrink-0 whitespace-nowrap items-center gap-1.5 rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-stone-700 hover:bg-stone-50";
   const fmt = (n: number) => engine.display(Math.round(n * 100) / 100);
 
   const sheet = (
     <div className={full ? "fixed inset-0 z-[100] flex flex-col bg-white" : "flex flex-col overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm"}>
       {/* Ruban */}
-      <div className="flex flex-wrap items-center gap-2 border-b border-stone-200 bg-emerald-700 px-3 py-2 text-white">
-        <FileSpreadsheet className="h-5 w-5" />
-        <span className="mr-2 text-sm font-bold">Tableur KTZ</span>
+      <div className="flex items-center gap-2 overflow-x-auto border-b border-stone-200 bg-emerald-700 px-3 py-2 text-white [scrollbar-width:none] sm:flex-wrap sm:overflow-visible">
+        <FileSpreadsheet className="h-5 w-5 shrink-0" />
+        <span className="mr-2 hidden shrink-0 text-sm font-bold sm:inline">Tableur KTZ</span>
         <button type="button" className={tb} onClick={undo} title="Annuler (Ctrl+Z)">
           <Undo2 className="h-3.5 w-3.5" /> Annuler
         </button>
         <select
-          className="rounded-lg border border-stone-200 bg-white px-2 py-1.5 text-xs font-semibold text-stone-700"
+          className="shrink-0 rounded-lg border border-stone-200 bg-white px-2 py-1.5 text-xs font-semibold text-stone-700"
           value=""
           onChange={(e) => e.target.value !== "" && loadExample(Number(e.target.value))}
           aria-label="Charger un exemple"
